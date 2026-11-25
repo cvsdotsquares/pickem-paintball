@@ -37,13 +37,20 @@ const googleProvider: GoogleAuthProvider = new GoogleAuthProvider();
 // Local testing only: NEXT_PUBLIC_USE_EMULATORS=1 points the site at the Firebase emulators
 // (no real data). Never set on Vercel.
 if (process.env.NEXT_PUBLIC_USE_EMULATORS === "1") {
-  const g = globalThis as { __pickemEmulators?: boolean };
-  if (!g.__pickemEmulators) {
-    g.__pickemEmulators = true;
-    const fs = (process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR || "127.0.0.1:8080").split(":");
-    connectFirestoreEmulator(db, fs[0], Number(fs[1]));
-    connectAuthEmulator(auth, `http://${process.env.NEXT_PUBLIC_AUTH_EMULATOR || "127.0.0.1:9099"}`, { disableWarnings: true });
-  }
+  // Once per Firestore/Auth instance (Next can load this module more than once).
+  const mark = (o: object) => {
+    const m = o as { __pickemEmulator?: boolean };
+    if (m.__pickemEmulator) return false;
+    m.__pickemEmulator = true;
+    return true;
+  };
+  const fs = (process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR || "127.0.0.1:8080").split(":");
+  try {
+    if (mark(db)) connectFirestoreEmulator(db, fs[0], Number(fs[1]));
+  } catch { /* already connected */ }
+  try {
+    if (mark(auth)) connectAuthEmulator(auth, `http://${process.env.NEXT_PUBLIC_AUTH_EMULATOR || "127.0.0.1:9099"}`, { disableWarnings: true });
+  } catch { /* already connected */ }
 }
 
 export { app, db, auth, storage, googleProvider };
