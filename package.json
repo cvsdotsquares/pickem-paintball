@@ -16,7 +16,9 @@
     "lint": "next lint",
     "test": "jest",
     "migrate-players": "node scripts/migrate-players.mjs",
-    "migrate-league-access": "node scripts/migrate-league-access-schema.mjs"
+    "migrate-league-access": "node scripts/migrate-league-access-schema.mjs",
+    "test:api": "JAVA_HOME=${JAVA_HOME:-$(brew --prefix openjdk@21)} PATH=\"$JAVA_HOME/bin:$PATH\" firebase emulators:exec --only firestore,auth --project demo-pickem \"npx jest -c jest.api.config.js\"",
+    "test:rules": "JAVA_HOME=${JAVA_HOME:-$(brew --prefix openjdk@21)} PATH=\"$JAVA_HOME/bin:$PATH\" firebase emulators:exec --only firestore --project demo-pickem \"npx jest tests/rules\""
   },
   "dependencies": {
     "@mantine/core": "^7.17.0",

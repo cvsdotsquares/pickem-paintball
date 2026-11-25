@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, getDoc } from 'firebase/firestore';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
 import Stripe from 'stripe';
 import { productFeaturesFromStripe } from '@/src/lib/stripeProductFeatures';
 import { hasAccess, periodEndOf, planFromPrice } from '@/src/lib/stripeSubscriptionSync';
@@ -20,13 +19,19 @@ export async function GET(
       return NextResponse.json({ error: 'User ID required' }, { status: 400 });
     }
 
-    const userDoc = await getDoc(doc(db, 'users', userId));
+    // Owner only: billing details are private (SECURITY_HARDENING.md §1b).
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const uid = await callerUid(request);
+    if (!uid || uid !== userId) return unauthorized();
 
-    if (!userDoc.exists()) {
+    const userDoc = await db.collection('users').doc(userId).get();
+
+    if (!userDoc.exists) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const userData = userDoc.data();
+    const userData = userDoc.data() ?? {};
     let isSubscribed = userData.isSubscribed || false;
     let subscriptionStatus = userData.subscriptionStatus || null;
     let subscriptionTier = userData.subscriptionTier || null;
@@ -41,7 +46,6 @@ export async function GET(
         const stripeSubscription = await stripe.subscriptions.retrieve(stripeSubscriptionId);
         
         console.log('--- STRIPE SUBSCRIPTION FETCHED ---');
-        console.log('Full Stripe Response:', JSON.stringify(stripeSubscription, null, 2));
         console.log('Status:', stripeSubscription.status);
         console.log('Current Period End:', (stripeSubscription as any).current_period_end);
 
@@ -109,8 +113,6 @@ export async function GET(
       try {
         const stripeSubscription = await stripe.subscriptions.retrieve(stripeSubscriptionId) as any;
         
-        console.log('--- EXPANDED STRIPE RESPONSE ---');
-        console.log('first item data:', JSON.stringify(stripeSubscription.items?.data?.[0], null, 2));
 
         // Always trust Stripe's exact timestamp over Firestore for the active subscription
         const rootPeriodEnd = stripeSubscription.current_period_end;

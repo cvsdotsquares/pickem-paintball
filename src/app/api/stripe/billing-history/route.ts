@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover'
@@ -7,11 +8,16 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const customerId = searchParams.get('customerId');
+    // The signed-in caller's own invoices only; the customer id comes from their user doc,
+    // never from the request (invoice links show name, email and address).
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const uid = await callerUid(request);
+    if (!uid) return unauthorized();
 
+    const customerId = (await db.collection('users').doc(uid).get()).data()?.stripeCustomerId;
     if (!customerId) {
-      return NextResponse.json({ error: 'Customer ID required' }, { status: 400 });
+      return NextResponse.json({ history: [] });
     }
 
     const invoices = await stripe.invoices.list({

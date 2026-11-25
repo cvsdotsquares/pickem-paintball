@@ -13,6 +13,7 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { useAuth } from "@/src/contexts/authProvider";
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface TableDataProps {
   heading: string;
@@ -273,7 +274,7 @@ const PickTableData = ({ heading, data }: TableDataProps) => {
     // Check subscription when confirming picks (8 players selected)
     if (updatedYourPicks.length === 8 && user) {
       try {
-        const response = await fetch(`/api/users/${user.uid}/subscription`);
+        const response = await authedFetch(`/api/users/${user.uid}/subscription`);
         if (response.ok) {
           const { isSubscribed } = await response.json();
           

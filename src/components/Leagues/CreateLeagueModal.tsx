@@ -10,6 +10,7 @@ import LeagueSuccessModal from './LeagueSuccessModal';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
 import { containsProfanity, LEAGUE_NAME_PROFANITY_ERROR } from '@/src/lib/profanity';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface CreateLeagueModalProps {
   isOpen: boolean;
@@ -64,7 +65,7 @@ export default function CreateLeagueModal({ isOpen, onClose }: CreateLeagueModal
       }
 
       // Check subscription - show hard-gate modal
-      const response = await fetch(`/api/users/${user.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user.uid}/subscription`);
       if (!response.ok) {
         throw new Error(`Subscription check failed: ${response.status}`);
       }

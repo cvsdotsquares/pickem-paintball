@@ -10,6 +10,7 @@ import { getFirebaseStorageUrl } from '@/src/lib/storage';
 import { joinLeagueByCode } from '@/src/lib/league-utils';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface LeagueBrowserProps {
   isOpen: boolean;
@@ -79,7 +80,7 @@ export default function LeagueBrowser({
   const joinLeague = async (league: League, code: string = league.inviteCode) => {
     // Check subscription before joining
     try {
-      const response = await fetch(`/api/users/${user?.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user?.uid}/subscription`);
       if (!response.ok) {
         throw new Error(`Subscription check failed: ${response.status}`);
       }
@@ -116,7 +117,7 @@ export default function LeagueBrowser({
   const requestToJoin = async (leagueId: string) => {
     // Check subscription before joining
     try {
-      const response = await fetch(`/api/users/${user?.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user?.uid}/subscription`);
       if (!response.ok) {
         throw new Error(`Subscription check failed: ${response.status}`);
       }

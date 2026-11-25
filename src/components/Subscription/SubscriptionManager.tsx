@@ -6,6 +6,7 @@ import { useAuth } from '@/src/contexts/authProvider';
 import { useSubscription } from '@/src/contexts/SubscriptionContext';
 import { FaCrown, FaCalendar, FaCreditCard, FaTimes, FaCheck } from 'react-icons/fa';
 import { profileSubsectionTitle } from '@/src/components/Layout/profileSectionTokens';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface BillingHistory {
   id: string;
@@ -56,12 +57,12 @@ export default function SubscriptionManager() {
 
   const fetchSubscriptionDetails = async () => {
     try {
-      const response = await fetch(`/api/users/${user?.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user?.uid}/subscription`);
       const data = await response.json();
       setSubscriptionData(data);
 
       if (data.stripeCustomerId) {
-        const historyResponse = await fetch(`/api/stripe/billing-history?customerId=${data.stripeCustomerId}`);
+        const historyResponse = await authedFetch('/api/stripe/billing-history');
         const historyData = await historyResponse.json();
         setBillingHistory(historyData.history || []);
       }
@@ -73,11 +74,7 @@ export default function SubscriptionManager() {
   const handleCancelSubscription = async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/stripe/cancel-subscription', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user?.uid })
-      });
+      const response = await authedFetch('/api/stripe/cancel-subscription', { method: 'POST' });
 
       if (response.ok) {
         await refreshSubscription();
@@ -97,11 +94,7 @@ export default function SubscriptionManager() {
   const handleManageBilling = async () => {
     setLoading(true);
     try {
-      const response = await fetch('/api/stripe/customer-portal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user?.uid })
-      });
+      const response = await authedFetch('/api/stripe/customer-portal', { method: 'POST' });
 
       const { url } = await response.json();
       if (url) window.location.href = url;

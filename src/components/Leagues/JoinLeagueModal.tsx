@@ -8,6 +8,7 @@ import { League } from '@/src/lib/league-types';
 import { FaTimes, FaSearch, FaUsers, FaLock, FaGlobe } from 'react-icons/fa';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface JoinLeagueModalProps {
   isOpen: boolean;
@@ -30,7 +31,7 @@ export default function JoinLeagueModal({ isOpen, onClose }: JoinLeagueModalProp
 
     // Check subscription before joining
     try {
-      const response = await fetch(`/api/users/${user.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user.uid}/subscription`);
       if (!response.ok) {
         throw new Error(`Subscription check failed: ${response.status}`);
       }
@@ -110,7 +111,7 @@ export default function JoinLeagueModal({ isOpen, onClose }: JoinLeagueModalProp
     
     // Check subscription before joining
     try {
-      const response = await fetch(`/api/users/${user.uid}/subscription`);
+      const response = await authedFetch(`/api/users/${user.uid}/subscription`);
       if (!response.ok) {
         throw new Error(`Subscription check failed: ${response.status}`);
       }

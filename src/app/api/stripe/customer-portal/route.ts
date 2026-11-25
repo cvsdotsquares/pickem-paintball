@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, getDoc } from 'firebase/firestore';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover'
@@ -9,20 +8,19 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId } = await request.json();
+    // The signed-in caller only; any userId in the body is ignored (SECURITY_HARDENING.md §1b).
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const userId = await callerUid(request);
+    if (!userId) return unauthorized();
 
-    if (!userId) {
-      return NextResponse.json({ error: 'User ID required' }, { status: 400 });
-    }
+    const userDoc = await db.collection('users').doc(userId).get();
 
-    const userRef = doc(db, 'users', userId);
-    const userDoc = await getDoc(userRef);
-
-    if (!userDoc.exists()) {
+    if (!userDoc.exists) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const userData = userDoc.data();
+    const userData = userDoc.data() ?? {};
     const customerId = userData.stripeCustomerId;
 
     if (!customerId) {
