@@ -1,5 +1,4 @@
-import { db } from "@/src/lib/firebaseClient";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { adminDb, adminUnavailable, callerUid, unauthorized } from "@/src/lib/firebaseAdmin";
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 
@@ -22,21 +21,25 @@ export async function GET(req: NextRequest) {
   if (!uid) {
     return NextResponse.json({ error: "missing uid" }, { status: 400 });
   }
+  // Your own share link only.
+  const db = adminDb();
+  if (!db) return adminUnavailable();
+  if ((await callerUid(req)) !== uid) return unauthorized();
 
-  const userRef = doc(db, "users", uid);
-  const userSnap = await getDoc(userRef);
-  if (!userSnap.exists()) {
+  const userRef = db.collection("users").doc(uid);
+  const userSnap = await userRef.get();
+  if (!userSnap.exists) {
     return NextResponse.json({ error: "user not found" }, { status: 404 });
   }
 
   // Reuse the cached shareId on the user doc when its mapping still exists.
   const existing = userSnap.get("shareId");
   if (typeof existing === "string" && existing) {
-    const mapping = await getDoc(doc(db, "shareCards", existing));
-    if (mapping.exists()) {
+    const mapping = await db.collection("shareCards").doc(existing).get();
+    if (mapping.exists) {
       return NextResponse.json({ shareId: existing });
     }
-    await setDoc(doc(db, "shareCards", existing), {
+    await db.collection("shareCards").doc(existing).set({
       userId: uid,
       createdAt: Date.now(),
     });
@@ -45,11 +48,11 @@ export async function GET(req: NextRequest) {
 
   // Mint a new one (collision odds are negligible).
   const shareId = genShareId();
-  await setDoc(doc(db, "shareCards", shareId), {
+  await db.collection("shareCards").doc(shareId).set({
     userId: uid,
     createdAt: Date.now(),
   });
-  await updateDoc(userRef, { shareId });
+  await userRef.update({ shareId });
 
   return NextResponse.json({ shareId });
 }

@@ -290,7 +290,7 @@ export async function fetchCareerEvents() {
  * Swap this out for a single read of that doc; the shape below stays the same.
  */
 export async function fetchOwnership(playerId: string): Promise<Map<string, number>> {
-  const usersSnap = await getDocs(collection(db, "users"));
+  const usersSnap = await getDocs(collection(db, "profiles"));
   const entrants = new Map<string, number>();
   const picked = new Map<string, number>();
 

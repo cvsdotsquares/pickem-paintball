@@ -1,13 +1,6 @@
 import { ImageResponse } from "next/og";
 import { db } from "@/src/lib/firebaseClient";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-} from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { getDownloadURL, getStorage, ref } from "firebase/storage";
 import {
   getDisplayBadges,
@@ -271,7 +264,6 @@ function StatusTick({ status }: { status: string }) {
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const uidParam = sp.get("uid");
-  const email = sp.get("email");
   const eventIdParam = sp.get("eventId");
 
   const [logoUri, placeholderUri, fonts] = await Promise.all([
@@ -306,26 +298,15 @@ export async function GET(request: NextRequest) {
     lookupUid = sc.exists() ? ((sc.get("userId") as string) || null) : shareParam;
   }
 
-  // Resolve user by uid (share links) or email (dev convenience).
+  // Public fields only: profiles/{uid} is the public copy of users/{uid}
+  // (functions/publicProfiles.js). The old ?email= lookup is gone.
   let userData: AnyRec = {};
   let uid = "";
   if (lookupUid) {
-    const ds = await getDoc(doc(db, "users", lookupUid));
+    const ds = await getDoc(doc(db, "profiles", lookupUid));
     if (ds.exists()) {
       userData = ds.data() as AnyRec;
       uid = ds.id;
-    }
-  } else {
-    const snap = await getDocs(
-      query(
-        collection(db, "users"),
-        where("email", "==", email || "greenjoc3397@gmail.com"),
-      ),
-    );
-    const d = snap.docs[0];
-    if (d) {
-      userData = d.data() as AnyRec;
-      uid = d.id;
     }
   }
 
@@ -336,7 +317,6 @@ export async function GET(request: NextRequest) {
         : "") ||
       userData.name ||
       userData.displayName ||
-      (email ? email.split("@")[0] : "") ||
       "PLAYER",
   ).toUpperCase();
 

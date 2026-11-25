@@ -445,6 +445,8 @@ function LeaderboardProfileAvatar({
 }
 
 // Display name hierarchy: username → firstName+lastName → firstName → name → displayName → fallback
+// Other players are read from profiles/{uid}, the public copy of users/{uid}
+// (functions/publicProfiles.js); only your own doc is read from users.
 const resolveDisplayName = (userDoc: { get: (field: string) => any }): string =>
   userDoc.get("username") ||
   (userDoc.get("firstName") && userDoc.get("lastName")
@@ -727,7 +729,7 @@ function LeaderboardNewContent() {
         // Fall back to direct calculation from stored flat fields
         try {
           const seasonEvents = allEvents.filter(e => e.year === selectedSeason);
-          const qs = await getDocs(collection(db, "users"));
+          const qs = await getDocs(collection(db, "profiles"));
           const fallback: User[] = [];
 
           qs.docs.forEach(userDoc => {
@@ -821,7 +823,7 @@ function LeaderboardNewContent() {
     const runFallback = async () => {
       try {
         const qs = await getDocs(
-          query(collection(db, "users"), where(`pickems.${liveEvent.id}`, "!=", null), limit(1000))
+          query(collection(db, "profiles"), where(`pickems.${liveEvent.id}`, "!=", null), limit(1000))
         );
         if (cancelled || hasSummaryData.current) return; // snapshot beat us — don't overwrite
         const fallback: User[] = qs.docs
@@ -893,7 +895,7 @@ function LeaderboardNewContent() {
       const entries = await Promise.all(
         targets.map(async (u) => {
           try {
-            const snap = await getDoc(doc(db, "users", u.id));
+            const snap = await getDoc(doc(db, "profiles", u.id));
             const badges = (snap.get("badges") ?? null) as UserBadges | null;
             return [u.id, badges] as const;
           } catch {
@@ -1005,7 +1007,7 @@ function LeaderboardNewContent() {
     if (users.length === 0) return;
 
     let cancelled = false;
-    Promise.all(users.map((u) => getDoc(doc(db, "users", u.id))))
+    Promise.all(users.map((u) => getDoc(doc(db, "profiles", u.id))))
       .then((docs) => {
         if (cancelled) return;
         const freshMap = new Map<string, boolean>();
@@ -1038,7 +1040,7 @@ function LeaderboardNewContent() {
     if (!enrichAvatarIdsKey) return;
     const ids = enrichAvatarIdsKey.split(",");
     let cancelled = false;
-    Promise.all(ids.map((id) => getDoc(doc(db, "users", id))))
+    Promise.all(ids.map((id) => getDoc(doc(db, "profiles", id))))
       .then((docs) => {
         if (cancelled) return;
         setUsers((prev) => {
@@ -1233,7 +1235,7 @@ function LeaderboardNewContent() {
     if (userEventsMap.has(userId)) return;
 
     try {
-      const userDocRef = doc(db, "users", userId);
+      const userDocRef = doc(db, "profiles", userId);
       const userDoc = await getDoc(userDocRef);
 
       if (userDoc.exists()) {
@@ -1301,7 +1303,7 @@ function LeaderboardNewContent() {
 
     try {
       const searchTermLower = searchTerm.toLowerCase();
-      const usersCollection = collection(db, "users");
+      const usersCollection = collection(db, "profiles");
       const constraints: QueryConstraint[] = [
         where(`pickems.${liveEvent.id}`, "!=", null),
       ];
@@ -1386,7 +1388,7 @@ function LeaderboardNewContent() {
         return;
       }
 
-      const usersCollection = collection(db, "users");
+      const usersCollection = collection(db, "profiles");
 
       const constraints: QueryConstraint[] = [
         where(`pickems.${liveEvent.id}`, "!=", null),

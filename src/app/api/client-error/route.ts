@@ -1,5 +1,4 @@
-import { db } from "@/src/lib/firebaseClient";
-import { addDoc, collection } from "firebase/firestore";
+import { adminDb } from "@/src/lib/firebaseAdmin";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -59,7 +58,9 @@ export async function POST(req: NextRequest) {
 
   const now = Date.now();
   try {
-    await addDoc(collection(db, "clientErrors"), {
+    const db = adminDb();
+    if (!db) throw new Error("Admin SDK unavailable");
+    await db.collection("clientErrors").add({
       kind,
       message: str(body.message, 300),
       name: str(body.name, 60),

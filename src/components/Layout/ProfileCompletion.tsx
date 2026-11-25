@@ -74,7 +74,7 @@ const ProfileCompletion: React.FC<Props> = () => {
     }
     setCheckingUsername(true);
     try {
-      const usersRef = collection(db, "users");
+      const usersRef = collection(db, "profiles"); // public copy: users/{uid} is owner-only
       const qy = query(usersRef, where("username", "==", value.toLowerCase()));
       const snapshot = await getDocs(qy);
       if (snapshot.empty) {

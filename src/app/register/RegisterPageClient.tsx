@@ -189,7 +189,7 @@ const RegisterPageClient: React.FC = () => {
   };
   const checkUsernameUnique = async (username: string): Promise<boolean> => {
     try {
-      const usersRef = collection(db, "users");
+      const usersRef = collection(db, "profiles"); // public copy: users/{uid} is owner-only
       const q = query(
         usersRef,
         where("username", "==", username.toLowerCase())

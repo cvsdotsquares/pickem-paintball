@@ -138,7 +138,7 @@ function AccountSettings() {
     }
     setCheckingUsername(true);
     try {
-      const usersRef = collection(db, "users");
+      const usersRef = collection(db, "profiles"); // public copy: users/{uid} is owner-only
       const qy = query(usersRef, where("username", "==", value.toLowerCase()));
       const snapshot = await getDocs(qy);
       const others = snapshot.docs.filter((d) => d.id !== auth.currentUser?.uid);

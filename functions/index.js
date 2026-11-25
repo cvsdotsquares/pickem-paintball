@@ -643,6 +643,22 @@ exports.onUserSubscriptionChanged = functions.firestore
     return null;
   });
 
+// ─── Public profile copy: users/{uid} → profiles/{uid} ──────────────────────
+// Pages that show OTHER players read profiles/{uid}, so users/{uid} (email, Stripe,
+// payments) can be owner-only. Public fields only: functions/publicProfiles.js.
+exports.mirrorPublicProfile = functions.firestore
+  .document('users/{userId}')
+  .onWrite(async (change, context) => {
+    const { mirrorUser } = require('./publicProfiles');
+    try {
+      await mirrorUser(db, context.params.userId, change.after.exists ? change.after.data() : null);
+    } catch (err) {
+      console.error('❌ mirrorPublicProfile failed:', context.params.userId, err);
+      throw err; // retried by Cloud Functions if retries are on; logged either way
+    }
+    return null;
+  });
+
 // ─── Sync profilePicture/displayName to leaderboard when user profile changes ─
 // Leaderboard summaries cache profilePicture and displayName; without this,
 // profile pics/names stay stale until the next recalculateLeaderboard.

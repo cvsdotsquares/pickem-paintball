@@ -1,5 +1,5 @@
 // Billing routes act only for the signed-in owner (SECURITY_HARDENING.md §1b).
-import { clearFirestore, db, params, req, signUp } from "./helpers";
+import { db, params, req, signUp } from "./helpers";
 import { GET as subscription } from "@/src/app/api/users/[userId]/subscription/route";
 import { POST as portal } from "@/src/app/api/stripe/customer-portal/route";
 import { POST as cancel } from "@/src/app/api/stripe/cancel-subscription/route";
@@ -9,7 +9,6 @@ let alice: { uid: string; token: string };
 let bob: { uid: string; token: string };
 
 beforeAll(async () => {
-  await clearFirestore();
   alice = await signUp("alice");
   bob = await signUp("bob");
   await db().collection("users").doc(alice.uid).set({ isSubscribed: false });

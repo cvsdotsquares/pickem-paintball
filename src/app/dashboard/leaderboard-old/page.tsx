@@ -151,7 +151,7 @@ export default function Leaderboard() {
       if (!liveEvent) return;
 
       try {
-        const usersCollection = collection(db, "users");
+        const usersCollection = collection(db, "profiles");
         const querySnapshot = await getDocs(usersCollection);
 
         const usersData = await Promise.all(

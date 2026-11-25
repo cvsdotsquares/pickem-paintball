@@ -1,5 +1,4 @@
-import { db } from "@/src/lib/firebaseClient";
-import { addDoc, collection, doc, getDoc } from "firebase/firestore";
+import { adminDb, adminUnavailable } from "@/src/lib/firebaseAdmin";
 import { NextRequest, NextResponse } from "next/server";
 import { lockDateMs, resolveCurrentEvent } from "@/src/lib/currentEvent";
 
@@ -51,8 +50,10 @@ export async function POST(req: NextRequest) {
   }
 
   // The client only ever holds the opaque id; the uid is ours to look up.
-  const mapping = await getDoc(doc(db, "shareCards", shareId));
-  if (!mapping.exists()) {
+  const db = adminDb();
+  if (!db) return adminUnavailable();
+  const mapping = await db.collection("shareCards").doc(shareId).get();
+  if (!mapping.exists) {
     return NextResponse.json({ error: "unknown shareId" }, { status: 404 });
   }
   const uid = (mapping.get("userId") as string) || "";
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
   const lockMs = lockDateMs(event);
   const now = Date.now();
 
-  await addDoc(collection(db, "shareEvents"), {
+  await db.collection("shareEvents").add({
     uid,
     shareId,
     eventId: event?.id ?? null,

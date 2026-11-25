@@ -308,8 +308,14 @@ describe("owner profile and settings writes (all after alice's locked event)", (
   test("owner cannot delete their user doc", async () => {
     await assertFails(deleteDoc(ref()));
   });
-  test("reads stay public", async () => {
-    await assertSucceeds(getDoc(doc(anon(), "users", ALICE)));
+  test("owner reads their own doc", async () => {
+    await assertSucceeds(getDoc(ref()));
+  });
+  test("signed out cannot read a user doc (email, Stripe ids)", async () => {
+    await assertFails(getDoc(doc(anon(), "users", ALICE)));
+  });
+  test("another signed-in user cannot read it either", async () => {
+    await assertFails(getDoc(doc(as(BOB), "users", ALICE)));
   });
 });
 
@@ -336,52 +342,82 @@ describe("account creation", () => {
   });
 });
 
-describe("client-SDK server routes (anonymous until stage 2)", () => {
-  const ref = () => doc(anon(), "users", ALICE);
+describe("server-only fields (stage 2: written only by admin SDK routes and Cloud Functions)", () => {
+  // Every shape a server route used to write with the client SDK. Now denied to
+  // anyone signed out AND to the owner: nobody can grant themselves premium,
+  // league membership or a score.
+  const shapes = {
+    "leagues join/leave": { leagues: arrayUnion("L1"), adminLeagues: arrayUnion("L1") },
+    "league request": { leagueRequests: arrayUnion("L2") },
+    "stripe checkout": {
+      isSubscribed: true, subscriptionTier: "monthly", stripeCustomerId: "cus_1",
+      stripeSubscriptionId: "sub_1", subscriptionStatus: "active",
+      subscriptionCurrentPeriodEnd: "x", subscriptionCancelAtPeriodEnd: false,
+    },
+    "payment": { lastPaymentDate: "x", lastPaymentAmount: 500, paymentFailed: false, lastPaymentFailedDate: "x" },
+    "cancel": { subscriptionCancelAtPeriodEnd: true },
+    "share id": { shareId: "abc123" },
+    "scores": { pickemData: {}, locked_2026Rank: 1, locked_2026PTS: 10 },
+    "badges": { badges: ["b1"], badgesCalculatedAt: new Date(), lastBadgeCalcEvent: "x" },
+    "welcome / region": { welcomedAt: 1, welcomedBy: "agent", lastCountry: "GB" },
+  };
+  for (const [name, data] of Object.entries(shapes)) {
+    test(`${name}: signed out denied`, async () => {
+      await assertFails(updateDoc(doc(anon(), "users", ALICE), data));
+    });
+    test(`${name}: owner denied`, async () => {
+      await assertFails(updateDoc(doc(as(ALICE), "users", ALICE), data));
+    });
+  }
+  test("owner cannot create their doc already subscribed", async () => {
+    await assertFails(setDoc(doc(as("ivy"), "users", "ivy"), { email: "i@x.y", isSubscribed: true }));
+  });
+  test("owner cannot sneak isSubscribed into a profile save", async () => {
+    await assertFails(setDoc(doc(as(ALICE), "users", ALICE), { username: "a2", isSubscribed: true }, { merge: true }));
+  });
+});
 
-  test("leagues/create, join, leave, delete", async () => {
-    await assertSucceeds(updateDoc(ref(), { leagues: arrayUnion("L1"), adminLeagues: arrayUnion("L1") }));
-    await assertSucceeds(updateDoc(ref(), { leagues: arrayRemove("L1"), adminLeagues: arrayRemove("L1") }));
+describe("profiles, leagues, notifications, share cards, telemetry", () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "profiles", ALICE), { username: "alice", pickems: {} });
+      await setDoc(doc(db, "leagues", "L1"), { name: "L", members: [ALICE], admins: [ALICE] });
+      await setDoc(doc(db, "notifications", "n1"), { userId: ALICE, read: false, type: "league_invite" });
+      await setDoc(doc(db, "shareCards", "s1"), { userId: ALICE });
+    });
   });
-  test("leagues request / members accept", async () => {
-    await assertSucceeds(updateDoc(ref(), { leagueRequests: arrayUnion("L2") }));
-    await assertSucceeds(
-      updateDoc(ref(), { leagues: arrayUnion("L2"), leagueRequests: arrayRemove("L2") }),
-    );
+  test("profiles: anyone reads, nobody writes", async () => {
+    await assertSucceeds(getDoc(doc(anon(), "profiles", ALICE)));
+    await assertFails(setDoc(doc(as(ALICE), "profiles", ALICE), { username: "x" }));
+    await assertFails(setDoc(doc(anon(), "profiles", BOB), { username: "x" }));
   });
-  test("stripe webhook checkout completed", async () => {
-    await assertSucceeds(
-      updateDoc(ref(), {
-        isSubscribed: true,
-        subscriptionTier: "monthly",
-        stripeCustomerId: "cus_1",
-        stripeSubscriptionId: "sub_1",
-        subscriptionStatus: "active",
-        subscriptionCurrentPeriodEnd: new Date().toISOString(),
-        subscriptionCancelAtPeriodEnd: false,
-        updatedAt: new Date().toISOString(),
-      }),
-    );
+  test("leagues: signed in reads, nobody writes from a browser", async () => {
+    await assertSucceeds(getDoc(doc(as(BOB), "leagues", "L1")));
+    await assertFails(getDoc(doc(anon(), "leagues", "L1")));
+    await assertFails(updateDoc(doc(as(ALICE), "leagues", "L1"), { name: "x" }));
+    await assertFails(setDoc(doc(anon(), "leagues", "L2"), { name: "x" }));
   });
-  test("stripe payment succeeded / failed, cancel", async () => {
-    await assertSucceeds(
-      updateDoc(ref(), { lastPaymentDate: "x", lastPaymentAmount: 500, updatedAt: "x" }),
-    );
-    await assertSucceeds(
-      updateDoc(ref(), { paymentFailed: true, lastPaymentFailedDate: "x", updatedAt: "x" }),
-    );
-    await assertSucceeds(updateDoc(ref(), { subscriptionCancelAtPeriodEnd: true, updatedAt: "x" }));
+  test("notifications: owner reads, marks read, deletes; nothing else", async () => {
+    await assertSucceeds(getDoc(doc(as(ALICE), "notifications", "n1")));
+    await assertSucceeds(updateDoc(doc(as(ALICE), "notifications", "n1"), { read: true }));
+    await assertFails(updateDoc(doc(as(ALICE), "notifications", "n1"), { type: "x" }));
+    await assertFails(getDoc(doc(as(BOB), "notifications", "n1")));
+    await assertFails(getDoc(doc(anon(), "notifications", "n1")));
+    await assertFails(setDoc(doc(as(BOB), "notifications", "n2"), { userId: ALICE, type: "x" }));
+    await assertFails(deleteDoc(doc(as(BOB), "notifications", "n1")));
+    await assertSucceeds(deleteDoc(doc(as(ALICE), "notifications", "n1")));
   });
-  test("share/link", async () => {
-    await assertSucceeds(updateDoc(ref(), { shareId: "abc123" }));
+  test("share cards: looked up by id only, never written or listed", async () => {
+    await assertSucceeds(getDoc(doc(anon(), "shareCards", "s1")));
+    await assertFails(setDoc(doc(anon(), "shareCards", "s2"), { userId: BOB }));
+    await assertFails(setDoc(doc(as(ALICE), "shareCards", "s1"), { userId: BOB }));
   });
-  test("server-route path cannot carry picks", async () => {
-    await assertFails(updateDoc(ref(), { leagues: arrayUnion("L3"), ...officialSave("open_2026") }));
-  });
-  test("user/create-pickem-data (no caller in repo): now denied", async () => {
-    await assertFails(
-      updateDoc(ref(), { pickemData: {}, locked_2026Rank: 1, locked_2026PTS: 10 }),
-    );
+  test("telemetry: no browser reads or writes", async () => {
+    for (const c of ["shareEvents", "subscribeEvents", "clientErrors"]) {
+      await assertFails(setDoc(doc(anon(), c, "r1"), { kind: "page-crash" }));
+      await assertFails(getDoc(doc(as(ALICE), c, "r1")));
+    }
   });
 });
 

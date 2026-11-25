@@ -31,7 +31,7 @@ async function main() {
   const rosters = await loadRosters(db, { collection, getDocs });
   const { ops, remap, warnings } = buildPlan(rosters);
   const after = projectAfter(rosters, ops);
-  const usersSnap = await getDocs(collection(db, "users"));
+  const usersSnap = await getDocs(collection(db, "profiles") /* public copy; users is owner-only */);
   const rewrites = buildPickRewrites(usersSnap.docs, remap);
 
   const nameOf = (ev, id) => rosters.get(ev)?.get(id)?.Player ?? null;

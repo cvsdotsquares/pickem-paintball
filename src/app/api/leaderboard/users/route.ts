@@ -95,7 +95,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const usersRef = collection(db, 'users');
+    const usersRef = collection(db, 'profiles'); // public copy (functions/publicProfiles.js)
     const usersQuery = query(usersRef, where(`pickems.${eventId}`, '!=', null));
     const usersSnapshot = await getDocs(usersQuery);
 

@@ -1,6 +1,12 @@
 import Stripe from 'stripe';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, getDoc, updateDoc, collection, query, where, getDocs, limit } from 'firebase/firestore';
+import { adminDb } from '@/src/lib/firebaseAdmin';
+
+/** Admin Firestore or throw: the webhook then answers 500 and Stripe retries it (for up to 3 days). */
+export function requireAdminDb() {
+  const db = adminDb();
+  if (!db) throw new Error('Admin SDK unavailable (FIREBASE_PRIVATE_KEY / FIREBASE_CLIENT_EMAIL missing)');
+  return db;
+}
 
 /**
  * One place that turns a Stripe subscription into the users/{uid} subscription fields.
@@ -78,7 +84,7 @@ export function subscriptionFields(subscription: Stripe.Subscription) {
 }
 
 async function firstUserId(field: string, value: string): Promise<string | null> {
-  const snap = await getDocs(query(collection(db, 'users'), where(field, '==', value), limit(1)));
+  const snap = await requireAdminDb().collection('users').where(field, '==', value).limit(1).get();
   return snap.empty ? null : snap.docs[0].id;
 }
 
@@ -102,15 +108,15 @@ export async function syncSubscriptionToUser(
   const userId = await findUserId(subscription, metadataUserId);
   if (!userId) return { userId: null, written: false };
 
-  const ref = doc(db, 'users', userId);
-  const current = await getDoc(ref);
-  if (!current.exists()) return { userId, written: false };
+  const ref = requireAdminDb().collection('users').doc(userId);
+  const current = await ref.get();
+  if (!current.exists) return { userId, written: false };
 
-  const storedId = current.data().stripeSubscriptionId;
+  const storedId = current.data()?.stripeSubscriptionId;
   if (!hasAccess(subscription.status) && storedId && storedId !== subscription.id) {
     return { userId, written: false };
   }
 
-  await updateDoc(ref, subscriptionFields(subscription));
+  await ref.update(subscriptionFields(subscription));
   return { userId, written: true };
 }

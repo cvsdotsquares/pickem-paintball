@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { initializeApp, getApps, cert } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { calculateBadgesForAllUsers } from "@/src/lib/badgeCalculator";
 
@@ -35,20 +34,13 @@ export async function POST(request: Request) {
   }
 
   const apiKey = request.headers.get("X-API-Key");
-  const authHeader = request.headers.get("Authorization");
 
   let authorized = false;
 
-  if (apiKey && apiKey === process.env.API_SECRET_KEY) {
+  // Only the recalcBadgesTask Cloud Function (X-API-Key). A signed-in visitor used to be able
+  // to start a recalculation of every user's badges; that path is gone.
+  if (apiKey && process.env.API_SECRET_KEY && apiKey === process.env.API_SECRET_KEY) {
     authorized = true;
-  } else if (authHeader?.startsWith("Bearer ")) {
-    const token = authHeader.split("Bearer ")[1];
-    try {
-      await getAuth().verifyIdToken(token);
-      authorized = true;
-    } catch {
-      authorized = false;
-    }
   }
 
   if (!authorized) {

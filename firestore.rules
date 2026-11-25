@@ -11,15 +11,15 @@ rules_version = '2';
 // bypass rules completely, so locking a collection to read-only here does not stop
 // the stats pipeline from writing to it.
 //
-// STAGED ROLLOUT — see ROSTER_IDENTITY.md and the session notes.
-//   Stage 1 (this file): game data is read-only. Verified 22 Aug 2026 that not a
-//           single client or API route writes to any collection below.
-//   Stage 2 (pending): convert the ~25 server routes that use the CLIENT SDK over
-//           to firebase-admin. Until that lands they are indistinguishable from an
-//           anonymous visitor, so `users` / `leagues` / `notifications` /
-//           `shareCards` cannot yet require auth without breaking them.
-//   Stage 3 (pending): lock those four to authenticated, own-document access and
-//           move PII (email, real name, Stripe ids) out of the readable user doc.
+// STAGED ROLLOUT — see SECURITY_HARDENING.md.
+//   Stage 1 (22 Aug 2026): game data is read-only.
+//   Stage 2 (Nov 2026): every server route uses firebase-admin (src/lib/firebaseAdmin.ts),
+//           so no route arrives here anonymous. Clients can no longer write leagues,
+//           notifications, shareCards or the telemetry collections at all, and on their
+//           own user doc only the fields the site's pages save.
+//   Stage 3 (Nov 2026): users/{uid} (email, Stripe ids, payments) is owner-read only.
+//           Pages that show other players read profiles/{uid}, the public copy kept by
+//           the mirrorPublicProfile Cloud Function (functions/publicProfiles.js).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -101,29 +101,24 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // ── Still open — blocked on the Admin SDK conversion (stage 2) ───────────
-    // These receive writes from client code AND from server routes that currently
-    // use the client SDK, so they have no auth context to key a rule on yet.
-    // TODO(stage 3): require request.auth and restrict to the owning document.
-
-    // users/{uid} — doc id == Firebase Auth uid (login, register and every client
-    // write use doc(db, "users", user.uid)). Reads stay public for now (stage 3).
+    // ── Players' own data ────────────────────────────────────────────────────
+    // users/{uid} — doc id == Firebase Auth uid. Private: email, Stripe ids, payments.
     //
-    // Writes:
-    //  * create — only the signed-in owner, and never with picks in it (a new doc
-    //    starts with `pickems: {}` or none; picks are always saved by update).
-    //  * update by the owner — anything, except that a change to the `pickems` map
-    //    must be a pick save for ONE event whose picks are still open:
+    //  * read — only the signed-in owner. Everyone else reads profiles/{uid}.
+    //  * create / update by the owner — only the fields the site's own pages save
+    //    (ownerFields). Subscription, Stripe, payment, league membership, badges,
+    //    scores, shareId and welcome fields are written only by the server (admin SDK,
+    //    Cloud Functions), so nobody can give themselves premium or a better rank.
+    //  * a change to the `pickems` map must be a pick save for ONE event whose picks
+    //    are still open:
     //      - the same write sets top-level `pickemsEventId` to that event's id
     //        (rules cannot pull a key out of a set, so the client names the event);
     //      - every changed pickems key is <id>, <id>_captain, <id>_draft or
     //        <id>_draft_captain;
     //      - events/<id>.lockDate is a timestamp and the server clock is before it.
     //        No lockDate (or not a timestamp) = locked, same as the pick page.
-    //  * update by anyone else — still needed because ~10 server routes write user
-    //    docs with the CLIENT SDK and so arrive here anonymous (see stage 2 above).
-    //    Limited to exactly the fields those routes write; never pickems or profile.
-    //  * delete — nobody; no client deletes a user doc (admin scripts bypass rules).
+    //    A new doc starts with `pickems: {}` or none; picks are always saved by update.
+    //  * delete — nobody (admin scripts bypass rules).
     match /users/{userId} {
       function isOwner() {
         return request.auth != null && request.auth.uid == userId;
@@ -151,78 +146,78 @@ service cloud.firestore {
               && picksOpen(e));
       }
 
-      // Fields written by the client-SDK server routes (leagues/*, stripe/*,
-      // share/link). Remove this branch once stage 2 moves them to firebase-admin.
-      function serverRouteFieldsOnly() {
-        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'leagues', 'adminLeagues', 'leagueRequests',
-          'isSubscribed', 'subscriptionTier', 'subscriptionStatus',
-          'subscriptionCurrentPeriodEnd', 'subscriptionCancelAtPeriodEnd',
-          'stripeCustomerId', 'stripeSubscriptionId',
-          'lastPaymentDate', 'lastPaymentAmount', 'paymentFailed', 'lastPaymentFailedDate',
-          'updatedAt', 'shareId'
-        ]);
+      // Every field a page writes to its own user doc (login, register, profile
+      // completion, settings, pick page, pick table, badges). Add a field here when a
+      // page starts saving it.
+      function ownerFields() {
+        return [
+          'pickems', 'pickemsEventId', 'pickem_favourites',
+          'email', 'createdAt', 'total_points', 'updatedAt',
+          'firstName', 'lastName', 'name', 'username', 'hasChangedUsername', 'profilePicture',
+          'displayBadges', 'badgesAnnouncementSeen', 'postEventModalSeen'
+        ];
       }
 
-      allow read: if true;
+      allow read: if isOwner();
 
       allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(ownerFields())
         && (!('pickems' in request.resource.data)
             || (request.resource.data.pickems is map && request.resource.data.pickems.size() == 0));
 
-      allow update: if (isOwner()
-                        && (!('pickems' in request.resource.data) || request.resource.data.pickems is map)
-                        && pickemsWriteOk())
-                    || serverRouteFieldsOnly();
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(ownerFields())
+        && (!('pickems' in request.resource.data) || request.resource.data.pickems is map)
+        && pickemsWriteOk();
 
       allow delete: if false;
     }
 
+    // Public copy of each user doc for pages that show other players (leaderboard,
+    // league admin, share cards, username checks). Written only by the
+    // mirrorPublicProfile Cloud Function; the field list is functions/publicProfiles.js.
+    match /profiles/{userId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Leagues: read by signed-in pages; every change goes through /api/leagues/*
+    // (admin SDK), which checks who is asking.
     match /leagues/{leagueId} {
-      allow read, write: if true;
+      allow read: if request.auth != null;
+      allow write: if false;
     }
 
+    // Notifications: created only by the server (league invites/requests, player
+    // changes). The owner can see them, mark them read and delete them.
     match /notifications/{notificationId} {
-      allow read, write: if true;
+      function mine() {
+        return request.auth != null && resource.data.userId == request.auth.uid;
+      }
+      allow read, delete: if mine();
+      allow update: if mine()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create: if false;
     }
 
+    // Share links: shareCards/{shareId} -> userId. Looked up one at a time by the
+    // share page and card image; minted only by /api/share/link (admin SDK).
     match /shareCards/{shareId} {
-      allow read, write: if true;
+      allow get: if true;
+      allow list, write: if false;
     }
 
-    // Share telemetry — one row per finished share attempt, written by
-    // /api/share/track. That route is on the client SDK too, so it is anonymous
-    // here and `create` has to stay open (stage 2 closes it). Everything else is
-    // shut: nobody can read back who shared what, or edit the record afterwards.
-    // scripts/share-report.mjs reads it with the Admin SDK, which bypasses rules.
+    // Telemetry, written only by server routes (admin SDK) and read only by the
+    // report scripts (admin SDK): shareEvents (/api/share/track), subscribeEvents
+    // (/api/subscription/track + the Stripe webhook), clientErrors (/api/client-error).
     match /shareEvents/{recordId} {
-      allow read: if false;
-      allow create: if true;
-      allow update, delete: if false;
+      allow read, write: if false;
     }
-
-    // Subscribe pop-up funnel — one row per step, written by /api/subscription/track
-    // (and a `paid` row by the Stripe webhook). Same shape as shareEvents: create-only,
-    // nobody reads it back from a browser; scripts/subscribe-report.mjs uses the Admin SDK.
     match /subscribeEvents/{recordId} {
-      allow read: if false;
-      allow create: if true;
-      allow update, delete: if false;
+      allow read, write: if false;
     }
-
-    // Crash log: one row per error a visitor's browser reports, written by
-    // /api/client-error (src/lib/reportClientError.ts). Same shape as subscribeEvents:
-    // create-only, nobody reads it back from a browser; scripts/client-errors-report.mjs
-    // uses the Admin SDK. Only the route's own fields are accepted.
     match /clientErrors/{recordId} {
-      allow read: if false;
-      allow create: if request.resource.data.keys().hasOnly([
-          'kind', 'message', 'name', 'stack', 'path', 'ua', 'vw', 'vh', 'standalone',
-          'translated', 'dark', 'dvh', 'vvOffsetTop', 'vvHeight', 'extra', 'createdAt', 'expireAt'
-        ])
-        && request.resource.data.kind is string
-        && request.resource.data.kind.size() <= 20;
-      allow update, delete: if false;
+      allow read, write: if false;
     }
 
     // ── Default deny ─────────────────────────────────────────────────────────

@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch user document with retry
-    const userDocRef = doc(db, "users", userId);
+    const userDocRef = doc(db, "profiles", userId); // public copy (functions/publicProfiles.js)
     const userDoc = await fetchWithRetry(() => getDoc(userDocRef));
 
     if (!userDoc.exists()) {

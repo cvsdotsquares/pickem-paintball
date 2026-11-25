@@ -32,7 +32,7 @@ async function resolveUserId(shareId: string): Promise<string> {
 
 async function getDisplayName(userId: string): Promise<string> {
   try {
-    const ds = await getDoc(doc(db, "users", userId));
+    const ds = await getDoc(doc(db, "profiles", userId));
     if (ds.exists()) {
       const d = ds.data();
       const name =

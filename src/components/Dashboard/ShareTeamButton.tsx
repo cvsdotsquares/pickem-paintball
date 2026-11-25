@@ -5,6 +5,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { toast } from "react-toastify";
 import { db } from "@/src/lib/firebaseClient";
 import { SHARE_COPY } from "@/src/lib/shareCopy";
+import { authedFetch } from "@/src/lib/authedFetch";
 
 /**
  * Image-first share: hands the rendered team-card PNG to the OS share sheet
@@ -116,7 +117,7 @@ export default function ShareTeamButton({
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    fetch(`/api/share/link?uid=${encodeURIComponent(uid)}`)
+    authedFetch(`/api/share/link?uid=${encodeURIComponent(uid)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!cancelled && d?.shareId) setShareId(d.shareId);
@@ -216,7 +217,7 @@ export default function ShareTeamButton({
     if (shareId) return shareId;
     if (!uid) return null;
     try {
-      const r = await fetch(`/api/share/link?uid=${encodeURIComponent(uid)}`);
+      const r = await authedFetch(`/api/share/link?uid=${encodeURIComponent(uid)}`);
       const d = r.ok ? await r.json() : null;
       if (d?.shareId) {
         setShareId(d.shareId as string);

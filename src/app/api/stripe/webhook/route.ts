@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, updateDoc, addDoc, collection, query, where, getDocs, limit } from 'firebase/firestore';
-import { planFromPrice, syncSubscriptionToUser } from '@/src/lib/stripeSubscriptionSync';
+import { planFromPrice, requireAdminDb, syncSubscriptionToUser } from '@/src/lib/stripeSubscriptionSync';
 import { sendSubscribedEmail } from '@/src/lib/subscriberEmails';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
@@ -94,7 +92,7 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
 
   // Close the subscribe-funnel loop (see /api/subscription/track). Never let reporting break a payment.
   try {
-    await addDoc(collection(db, 'subscribeEvents'), {
+    await requireAdminDb().collection('subscribeEvents').add({
       step: 'paid',
       reason: session.metadata?.subscribeReason || null,
       viewId: session.metadata?.subscribeViewId || null,
@@ -116,7 +114,7 @@ async function userIdForInvoice(invoice: Stripe.Invoice): Promise<string | null>
     if (userId) return userId;
   }
   const customerId = invoice.customer as string;
-  const userQuery = await getDocs(query(collection(db, 'users'), where('stripeCustomerId', '==', customerId), limit(1)));
+  const userQuery = await requireAdminDb().collection('users').where('stripeCustomerId', '==', customerId).limit(1).get();
   return userQuery.empty ? null : userQuery.docs[0].id;
 }
 
@@ -124,7 +122,7 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice) {
   const userId = await userIdForInvoice(invoice);
   if (!userId) return;
 
-  await updateDoc(doc(db, 'users', userId), {
+  await requireAdminDb().collection('users').doc(userId).update({
     lastPaymentDate: new Date(invoice.created * 1000).toISOString(),
     lastPaymentAmount: invoice.amount_paid,
     paymentFailed: false,
@@ -136,7 +134,7 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
   const userId = await userIdForInvoice(invoice);
   if (!userId) return;
 
-  await updateDoc(doc(db, 'users', userId), {
+  await requireAdminDb().collection('users').doc(userId).update({
     paymentFailed: true,
     lastPaymentFailedDate: new Date(invoice.created * 1000).toISOString(),
     updatedAt: new Date().toISOString()
