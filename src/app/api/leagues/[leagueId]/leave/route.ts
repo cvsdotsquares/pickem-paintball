@@ -1,24 +1,29 @@
-import { db } from '@/src/lib/firebaseClient';
-import { doc, getDoc, updateDoc, arrayRemove } from 'firebase/firestore';
 import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
 
+// The leaver is always the signed-in caller (any userId in the body is ignored).
 export async function POST(request: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
   try {
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const userId = await callerUid(request);
+    if (!userId) return unauthorized();
+
     const { leagueId } = await params;
-    const { userId } = await request.json();
 
-    if (!userId) {
-      return NextResponse.json({ error: 'Missing userId' }, { status: 400 });
-    }
+    const leagueRef = db.collection('leagues').doc(leagueId);
+    const leagueDoc = await leagueRef.get();
 
-    const leagueRef = doc(db, 'leagues', leagueId);
-    const leagueDoc = await getDoc(leagueRef);
-
-    if (!leagueDoc.exists()) {
+    if (!leagueDoc.exists) {
       return NextResponse.json({ error: 'League not found' }, { status: 404 });
     }
 
-    const leagueData = leagueDoc.data();
+    const leagueData = leagueDoc.data()!;
+
+    if (!(leagueData.members || []).includes(userId)) {
+      return NextResponse.json({ error: 'Not a member of this league' }, { status: 400 });
+    }
 
     // Don't allow last admin to leave
     if (leagueData.admins?.includes(userId) && leagueData.admins.length === 1) {
@@ -26,16 +31,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // Remove user from members and admins
-    await updateDoc(leagueRef, {
-      members: arrayRemove(userId),
-      admins: arrayRemove(userId),
+    await leagueRef.update({
+      members: FieldValue.arrayRemove(userId),
+      admins: FieldValue.arrayRemove(userId),
       memberCount: (leagueData.memberCount || 1) - 1
     });
 
     // Update user's leagues array
-    const userRef = doc(db, 'users', userId);
-    await updateDoc(userRef, {
-      leagues: arrayRemove(leagueId)
+    await db.collection('users').doc(userId).update({
+      leagues: FieldValue.arrayRemove(leagueId)
     });
 
     return NextResponse.json({ success: true });

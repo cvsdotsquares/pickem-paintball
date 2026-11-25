@@ -1,10 +1,18 @@
-import { storage, db } from '@/src/lib/firebaseClient';
+import { storage } from '@/src/lib/firebaseClient';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { doc, updateDoc } from 'firebase/firestore';
 import { NextRequest, NextResponse } from 'next/server';
+import { adminDb, adminUnavailable, callerUid, forbidden, unauthorized } from '@/src/lib/firebaseAdmin';
+import { isLeagueAdmin } from '@/src/lib/leagueView';
 
+// League admins only. The Storage upload still uses the client SDK (Storage rules are
+// separate from the Firestore lockdown); the league write goes through firebase-admin.
 export async function POST(request: NextRequest) {
   try {
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const uid = await callerUid(request);
+    if (!uid) return unauthorized();
+
     const formData = await request.formData();
     const file = formData.get('icon') as File;
     const leagueId = formData.get('leagueId') as string;
@@ -12,6 +20,13 @@ export async function POST(request: NextRequest) {
     if (!file || !leagueId) {
       return NextResponse.json({ error: 'Missing file or leagueId' }, { status: 400 });
     }
+
+    const leagueRef = db.collection('leagues').doc(leagueId);
+    const leagueSnap = await leagueRef.get();
+    if (!leagueSnap.exists) {
+      return NextResponse.json({ error: 'League not found' }, { status: 404 });
+    }
+    if (!isLeagueAdmin(leagueSnap.data(), uid)) return forbidden();
 
     // Validate file type
     if (!file.type.startsWith('image/')) {
@@ -31,7 +46,7 @@ export async function POST(request: NextRequest) {
     const timestamp = Date.now();
     const fileName = `league-icons/${leagueId}_${timestamp}.${file.type.split('/')[1]}`;
     const storageRef = ref(storage, fileName);
-    
+
     await uploadBytes(storageRef, buffer, {
       contentType: file.type
     });
@@ -40,14 +55,13 @@ export async function POST(request: NextRequest) {
     const downloadURL = await getDownloadURL(storageRef);
 
     // Update league document with icon URL
-    const leagueRef = doc(db, 'leagues', leagueId);
-    await updateDoc(leagueRef, {
+    await leagueRef.update({
       icon: downloadURL
     });
 
-    return NextResponse.json({ 
-      success: true, 
-      iconUrl: downloadURL 
+    return NextResponse.json({
+      success: true,
+      iconUrl: downloadURL
     });
   } catch (error) {
     console.error('Error uploading icon:', error);

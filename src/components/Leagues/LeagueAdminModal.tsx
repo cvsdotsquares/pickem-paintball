@@ -5,12 +5,13 @@ import { useAuth } from '@/src/contexts/authProvider';
 import { useLeague } from '@/src/contexts/LeagueContext';
 import { League } from '@/src/lib/league-types';
 import { FaTimes, FaUsers, FaCopy, FaTrash, FaCrown, FaCheck, FaTimes as FaReject, FaUserPlus, FaImage, FaSync } from 'react-icons/fa';
-import { db } from '@/src/lib/firebaseClient';
+import { auth, db } from '@/src/lib/firebaseClient';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
 import { containsProfanity, LEAGUE_NAME_PROFANITY_ERROR } from '@/src/lib/profanity';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface LeagueAdminModalProps {
   isOpen: boolean;
@@ -73,7 +74,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
     setResetCodeLoading(true);
     try {
-      const response = await fetch(`/api/leagues/${league.id}/regenerate-code`, {
+      const response = await authedFetch(`/api/leagues/${league.id}/regenerate-code`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.uid })
@@ -106,7 +107,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
         // Fetch members
         if (league.members) {
           const memberPromises = league.members.map(async (memberId) => {
-            const userDoc = await getDoc(doc(db, 'users', memberId));
+            const userDoc = await getDoc(doc(db, 'profiles', memberId));
             if (userDoc.exists()) {
               const userData = userDoc.data();
               return {
@@ -128,7 +129,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
         // Fetch pending requests
         if (league.pendingRequests) {
           const requestPromises = league.pendingRequests.map(async (userId) => {
-            const userDoc = await getDoc(doc(db, 'users', userId));
+            const userDoc = await getDoc(doc(db, 'profiles', userId));
             if (userDoc.exists()) {
               const userData = userDoc.data();
               return {
@@ -162,7 +163,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
   const handleMemberAction = async (userId: string, action: string) => {
     setProcessingRequestId(userId);
     try {
-      const response = await fetch(`/api/leagues/${league.id}/members`, {
+      const response = await authedFetch(`/api/leagues/${league.id}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, userId })
@@ -172,7 +173,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
       if (response.ok) {
         if (action === 'approve') {
-          await fetch('/api/notifications', {
+          await authedFetch('/api/notifications', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -231,7 +232,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
     setEditLoading(true);
     try {
-      const response = await fetch(`/api/leagues/${league.id}`, {
+      const response = await authedFetch(`/api/leagues/${league.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: editData.name, description: editData.description })
@@ -257,7 +258,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
   const handleSettingsUpdate = async (newSettings: any) => {
     setActionLoading(true);
     try {
-      const response = await fetch(`/api/leagues/${league.id}/settings`, {
+      const response = await authedFetch(`/api/leagues/${league.id}/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settings: newSettings })
@@ -284,7 +285,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
     setTransferLoading(true);
     try {
-      const response = await fetch(`/api/leagues/${league.id}/transfer`, {
+      const response = await authedFetch(`/api/leagues/${league.id}/transfer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fromUserId: user?.uid, toUserId: transferUserId, removeOldAdmin })
@@ -317,7 +318,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
     }
 
     try {
-      const usersRef = collection(db, 'users');
+      const usersRef = collection(db, 'profiles');
       const querySnapshot = await getDocs(usersRef);
 
       const matchingUsers: LeagueMember[] = [];
@@ -356,7 +357,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
       setInviteLoading(true);
       try {
-        const usersRef = collection(db, 'users');
+        const usersRef = collection(db, 'profiles');
         const q = query(usersRef, where('username', '==', inviteUsername.trim()));
         const querySnapshot = await getDocs(q);
 
@@ -370,7 +371,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
             return;
           }
 
-          await fetch('/api/notifications', {
+          await authedFetch('/api/notifications', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -399,7 +400,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
 
     setInviteLoading(true);
     try {
-      await fetch('/api/notifications', {
+      await authedFetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -446,8 +447,11 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
       formData.append('icon', file);
       formData.append('leagueId', league.id);
 
+      // Not authedFetch: it would set a JSON Content-Type and break the multipart body.
+      const token = await auth.currentUser?.getIdToken();
       const response = await fetch('/api/leagues/upload-icon', {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: formData
       });
 
@@ -473,7 +477,7 @@ export default function LeagueAdminModal({ isOpen, onClose, league }: LeagueAdmi
     setDeleteLoading(true);
 
     try {
-      const response = await fetch(`/api/leagues/${league.id}`, {
+      const response = await authedFetch(`/api/leagues/${league.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user?.uid })

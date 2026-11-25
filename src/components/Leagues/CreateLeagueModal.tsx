@@ -55,7 +55,7 @@ export default function CreateLeagueModal({ isOpen, onClose }: CreateLeagueModal
     setLoading(true);
     try {
       // Check league limit (25)
-      const userLeaguesResponse = await fetch(`/api/leagues/user/${user.uid}`);
+      const userLeaguesResponse = await authedFetch(`/api/leagues/user/${user.uid}`);
       const userLeaguesData = await userLeaguesResponse.json();
       
       if (userLeaguesData.leagues?.length >= 25) {
@@ -102,7 +102,7 @@ export default function CreateLeagueModal({ isOpen, onClose }: CreateLeagueModal
           const iconUrl = await uploadLeagueIcon(iconFile, result.leagueId);
         
           // Update league with icon URL
-          const updateResponse = await fetch(`/api/leagues/${result.leagueId}`, {
+          const updateResponse = await authedFetch(`/api/leagues/${result.leagueId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ icon: iconUrl })

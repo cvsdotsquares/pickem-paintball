@@ -181,11 +181,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Leagues: read by signed-in pages; every change goes through /api/leagues/*
-    // (admin SDK), which checks who is asking.
+    // Leagues: a member can open their own league (the leaderboard's league filter).
+    // Browsing, joining and every change go through /api/leagues/* (admin SDK), which
+    // checks who is asking and hides the invite code from non-admins.
     match /leagues/{leagueId} {
-      allow read: if request.auth != null;
-      allow write: if false;
+      allow get: if request.auth != null && request.auth.uid in resource.data.get('members', []);
+      allow list, write: if false;
     }
 
     // Notifications: created only by the server (league invites/requests, player

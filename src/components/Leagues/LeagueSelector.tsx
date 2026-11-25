@@ -15,6 +15,7 @@ import {
 import { db } from "@/src/lib/firebaseClient";
 import { doc, getDoc } from "firebase/firestore";
 import type { League } from "@/src/lib/league-types";
+import { authedFetch } from "@/src/lib/authedFetch";
 import LeagueAdminModal from "./LeagueAdminModal";
 import LeagueBrowser from "./LeagueBrowser";
 import {
@@ -108,7 +109,7 @@ export default function LeagueSelector({
     setLeaveLoading(true);
 
     try {
-      const response = await fetch(`/api/leagues/${selectedLeague.id}/leave`, {
+      const response = await authedFetch(`/api/leagues/${selectedLeague.id}/leave`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: user.uid }),
@@ -139,7 +140,7 @@ export default function LeagueSelector({
     (async () => {
       setPublicLeaguesLoading(true);
       try {
-        const response = await fetch("/api/leagues/search");
+        const response = await authedFetch("/api/leagues/search");
         const data = await response.json();
         const list = (data.leagues || []) as League[];
         const joinedIds = new Set(userLeagues.map((l) => l.id));
@@ -166,7 +167,7 @@ export default function LeagueSelector({
       try {
         let actualCount = 0;
         for (const memberId of selectedLeague.members) {
-          const userDoc = await getDoc(doc(db, "users", memberId));
+          const userDoc = await getDoc(doc(db, "profiles", memberId));
           if (userDoc.exists()) {
             actualCount++;
           }

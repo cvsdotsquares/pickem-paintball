@@ -16,6 +16,7 @@ import {
   serverTimestamp 
 } from 'firebase/firestore';
 import { League } from './league-types';
+import { authedFetch } from './authedFetch';
 
 // Generate random invite code
 export const generateInviteCode = (): string => {
@@ -29,7 +30,7 @@ export const createLeague = async (
   settings: League['settings'],
   createdBy: string
 ): Promise<{leagueId: string, inviteCode: string}> => {
-  const response = await fetch('/api/leagues/create', {
+  const response = await authedFetch('/api/leagues/create', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -56,15 +57,21 @@ export const createLeague = async (
 
 // Join league by invite code
 export const joinLeagueByCode = async (inviteCode: string, userId: string): Promise<boolean> => {
-  const response = await fetch('/api/leagues/join', {
+  return postJoin({ inviteCode, userId });
+};
+
+// Join without the code: a public open league, or one the signed-in user was invited to.
+export const joinLeagueById = async (leagueId: string): Promise<boolean> => {
+  return postJoin({ leagueId });
+};
+
+const postJoin = async (body: Record<string, string>): Promise<boolean> => {
+  const response = await authedFetch('/api/leagues/join', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      inviteCode,
-      userId
-    })
+    body: JSON.stringify(body)
   });
 
   if (!response.ok) {
@@ -86,7 +93,7 @@ export const searchPublicLeagues = async (searchTerm: string = ''): Promise<Leag
     params.append('q', searchTerm);
   }
 
-  const response = await fetch(`/api/leagues/search?${params}`);
+  const response = await authedFetch(`/api/leagues/search?${params}`);
   
   if (!response.ok) {
     throw new Error('Failed to search leagues');
@@ -98,7 +105,7 @@ export const searchPublicLeagues = async (searchTerm: string = ''): Promise<Leag
 
 // Get user's leagues
 export const getUserLeagues = async (userId: string): Promise<League[]> => {
-  const response = await fetch(`/api/leagues/user/${userId}`);
+  const response = await authedFetch(`/api/leagues/user/${userId}`);
   
   if (!response.ok) {
     throw new Error('Failed to fetch user leagues');

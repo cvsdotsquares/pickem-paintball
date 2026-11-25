@@ -1,6 +1,6 @@
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, Auth } from 'firebase/auth';
-import { getFirestore, Firestore } from 'firebase/firestore';
+import { getAuth, GoogleAuthProvider, Auth, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, Firestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
@@ -33,5 +33,17 @@ const db: Firestore = getFirestore(app);
 const auth: Auth = getAuth(app);
 const storage = getStorage(app);
 const googleProvider: GoogleAuthProvider = new GoogleAuthProvider();
+
+// Local testing only: NEXT_PUBLIC_USE_EMULATORS=1 points the site at the Firebase emulators
+// (no real data). Never set on Vercel.
+if (process.env.NEXT_PUBLIC_USE_EMULATORS === "1") {
+  const g = globalThis as { __pickemEmulators?: boolean };
+  if (!g.__pickemEmulators) {
+    g.__pickemEmulators = true;
+    const fs = (process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR || "127.0.0.1:8080").split(":");
+    connectFirestoreEmulator(db, fs[0], Number(fs[1]));
+    connectAuthEmulator(auth, `http://${process.env.NEXT_PUBLIC_AUTH_EMULATOR || "127.0.0.1:9099"}`, { disableWarnings: true });
+  }
+}
 
 export { app, db, auth, storage, googleProvider };

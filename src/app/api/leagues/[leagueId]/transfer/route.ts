@@ -1,27 +1,35 @@
-import { db } from '@/src/lib/firebaseClient';
-import { doc, getDoc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
+import { isLeagueAdmin } from '@/src/lib/leagueView';
 
+// League admins only. The admin handing over is always the signed-in caller
+// (any fromUserId in the body is ignored); toUserId names the member receiving admin.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
   try {
-    const { leagueId } = await params;
-    const { fromUserId, toUserId, removeOldAdmin } = await request.json();
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const fromUserId = await callerUid(request);
+    if (!fromUserId) return unauthorized();
 
-    if (!fromUserId || !toUserId) {
+    const { leagueId } = await params;
+    const { toUserId, removeOldAdmin } = await request.json();
+
+    if (!toUserId) {
       return NextResponse.json({ error: 'Missing userId' }, { status: 400 });
     }
 
-    const leagueRef = doc(db, 'leagues', leagueId);
-    const leagueDoc = await getDoc(leagueRef);
+    const leagueRef = db.collection('leagues').doc(leagueId);
+    const leagueDoc = await leagueRef.get();
 
-    if (!leagueDoc.exists()) {
+    if (!leagueDoc.exists) {
       return NextResponse.json({ error: 'League not found' }, { status: 404 });
     }
 
-    const leagueData = leagueDoc.data();
+    const leagueData = leagueDoc.data()!;
 
     // Verify fromUser is admin
-    if (!leagueData.admins?.includes(fromUserId)) {
+    if (!isLeagueAdmin(leagueData, fromUserId)) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
@@ -31,7 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // Build new admins array
-    let newAdmins = [...leagueData.admins];
+    let newAdmins: string[] = [...leagueData.admins];
     if (!newAdmins.includes(toUserId)) {
       newAdmins.push(toUserId);
     }
@@ -39,18 +47,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       newAdmins = newAdmins.filter(id => id !== fromUserId);
     }
 
-    await updateDoc(leagueRef, { admins: newAdmins });
+    await leagueRef.update({ admins: newAdmins });
 
     // Update user documents
-    const toUserRef = doc(db, 'users', toUserId);
-    await updateDoc(toUserRef, {
-      adminLeagues: arrayUnion(leagueId)
+    await db.collection('users').doc(toUserId).update({
+      adminLeagues: FieldValue.arrayUnion(leagueId)
     });
 
     if (removeOldAdmin) {
-      const fromUserRef = doc(db, 'users', fromUserId);
-      await updateDoc(fromUserRef, {
-        adminLeagues: arrayRemove(leagueId)
+      await db.collection('users').doc(fromUserId).update({
+        adminLeagues: FieldValue.arrayRemove(leagueId)
       });
     }
 

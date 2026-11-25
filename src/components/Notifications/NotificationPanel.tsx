@@ -6,6 +6,7 @@ import { FaTimes, FaTrash, FaUsers, FaUserInjured, FaExchangeAlt } from 'react-i
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
+import { authedFetch } from '@/src/lib/authedFetch';
 
 interface NotificationPanelProps {
   notifications: LeagueNotification[];
@@ -34,21 +35,12 @@ export default function NotificationPanel({ notifications, onClose, onMarkAsRead
   const handleAcceptInvite = async (notification: LeagueNotification) => {
     setAcceptingId(notification.id);
     try {
-      // Get league details to find invite code
-      const leagueResponse = await fetch(`/api/leagues/${notification.leagueId}`);
-      if (!leagueResponse.ok) {
-        throw new Error('Failed to get league details');
-      }
-      
-      const leagueData = await leagueResponse.json();
-      
-      const response = await fetch('/api/leagues/join', {
+      // Join by league id: the server checks this invite notification is ours,
+      // so the invitee never needs the league's invite code.
+      const response = await authedFetch('/api/leagues/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          inviteCode: leagueData.league.inviteCode,
-          userId: notification.userId
-        })
+        body: JSON.stringify({ leagueId: notification.leagueId })
       });
       
       if (response.ok) {
@@ -73,7 +65,7 @@ export default function NotificationPanel({ notifications, onClose, onMarkAsRead
       
       // If requestUserId not provided, fetch from league pendingRequests
       if (!userId) {
-        const leagueResponse = await fetch(`/api/leagues/${notification.leagueId}`);
+        const leagueResponse = await authedFetch(`/api/leagues/${notification.leagueId}`);
         if (leagueResponse.ok) {
           const leagueData = await leagueResponse.json();
           if (leagueData.league?.pendingRequests?.length > 0) {
@@ -88,7 +80,7 @@ export default function NotificationPanel({ notifications, onClose, onMarkAsRead
         return;
       }
       
-      const response = await fetch(`/api/leagues/${notification.leagueId}/members`, {
+      const response = await authedFetch(`/api/leagues/${notification.leagueId}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'approve', userId })
@@ -96,7 +88,7 @@ export default function NotificationPanel({ notifications, onClose, onMarkAsRead
       
       if (response.ok) {
         // Send notification to the user who requested
-        await fetch('/api/notifications', {
+        await authedFetch('/api/notifications', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -123,7 +115,7 @@ export default function NotificationPanel({ notifications, onClose, onMarkAsRead
 
   const handleDeclineRequest = async (notification: LeagueNotification, requestUserId: string) => {
     try {
-      const response = await fetch(`/api/leagues/${notification.leagueId}/members`, {
+      const response = await authedFetch(`/api/leagues/${notification.leagueId}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'reject', userId: requestUserId })

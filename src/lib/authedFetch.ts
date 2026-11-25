@@ -8,6 +8,7 @@ export async function authedFetch(input: RequestInfo | URL, init: RequestInit = 
   const token = user ? await user.getIdToken() : null;
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  // JSON bodies only: FormData / Blob uploads set their own Content-Type (with the boundary).
+  if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   return fetch(input, { ...init, headers });
 }

@@ -7,7 +7,7 @@ import { useLeague } from '@/src/contexts/LeagueContext';
 import { League } from '@/src/lib/league-types';
 import { FaSearch, FaUsers, FaLock, FaGlobe, FaUserPlus, FaTimes } from 'react-icons/fa';
 import { getFirebaseStorageUrl } from '@/src/lib/storage';
-import { joinLeagueByCode } from '@/src/lib/league-utils';
+import { joinLeagueByCode, joinLeagueById } from '@/src/lib/league-utils';
 import { useToast } from '@/src/hooks/useToast';
 import Toast from '../ui/Toast';
 import { authedFetch } from '@/src/lib/authedFetch';
@@ -64,7 +64,7 @@ export default function LeagueBrowser({
         ? `/api/leagues/user/${user?.uid}`
         : '/api/leagues/search';
       
-      const response = await fetch(endpoint);
+      const response = await authedFetch(endpoint);
       const data = await response.json();
   
       const filteredLeagues = data.leagues || [];
@@ -77,7 +77,7 @@ export default function LeagueBrowser({
     }
   };
 
-  const joinLeague = async (league: League, code: string = league.inviteCode) => {
+  const joinLeague = async (league: League, code?: string) => {
     // Check subscription before joining
     try {
       const response = await authedFetch(`/api/users/${user?.uid}/subscription`);
@@ -101,7 +101,9 @@ export default function LeagueBrowser({
 
     setJoiningLeagueId(league.id);
     try {
-      await joinLeagueByCode(code, user.uid);
+      // No code typed: open public league, joined by id (search results carry no invite code).
+      if (code) await joinLeagueByCode(code, user.uid);
+      else await joinLeagueById(league.id);
       await refreshUserLeagues();
       showToast('Successfully joined league!', 'success');
       setCodeEntryLeagueId(null);
@@ -139,7 +141,7 @@ export default function LeagueBrowser({
 
     setRequestingLeagueId(leagueId);
     try {
-      const response = await fetch(`/api/leagues/${leagueId}/request`, {
+      const response = await authedFetch(`/api/leagues/${leagueId}/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user?.uid })
@@ -149,7 +151,7 @@ export default function LeagueBrowser({
         const league = leagues.find(l => l.id === leagueId);
         if (league) {
           for (const adminId of league.admins) {
-            await fetch('/api/notifications', {
+            await authedFetch('/api/notifications', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({

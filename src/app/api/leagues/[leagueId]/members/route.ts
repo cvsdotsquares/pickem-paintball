@@ -1,139 +1,116 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, updateDoc, arrayUnion, arrayRemove, increment, getDoc } from 'firebase/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb, adminUnavailable, callerUid, forbidden, unauthorized } from '@/src/lib/firebaseAdmin';
+import { isLeagueAdmin } from '@/src/lib/leagueView';
+import { createLeagueNotification } from '@/src/lib/leagueNotifications';
 
+const ACTIONS = ['approve', 'reject', 'remove', 'makeAdmin', 'removeAdmin'];
+
+// Every action here is for league admins only; the acting admin is the signed-in caller.
+// `userId` in the body names the TARGET member / requester.
 export async function POST(request: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
   try {
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const callerId = await callerUid(request);
+    if (!callerId) return unauthorized();
+
     const { action, userId, adminId } = await request.json();
     const { leagueId } = await params;
 
-    const leagueRef = doc(db, 'leagues', leagueId);
-    const leagueDoc = await getDoc(leagueRef);
-    const leagueData = leagueDoc.data();
+    if (!ACTIONS.includes(action) || typeof userId !== 'string' || !userId) {
+      return NextResponse.json({ error: 'Missing or invalid action or userId' }, { status: 400 });
+    }
+
+    const leagueRef = db.collection('leagues').doc(leagueId);
+    const leagueDoc = await leagueRef.get();
+    if (!leagueDoc.exists) {
+      return NextResponse.json({ error: 'League not found' }, { status: 404 });
+    }
+    const leagueData = leagueDoc.data()!;
+    if (!isLeagueAdmin(leagueData, callerId)) return forbidden();
     const leagueName = leagueData?.name || 'League';
-    
-    const userRef = doc(db, 'users', userId);
-    const userDoc = await getDoc(userRef);
+    const members: string[] = leagueData.members || [];
+
+    const userRef = db.collection('users').doc(userId);
+    const userDoc = await userRef.get();
     const userName = userDoc.data()?.name || userDoc.data()?.username || 'User';
 
+    const notify = (to: string, type: string, message: string) =>
+      createLeagueNotification(db, { userId: to, type, leagueId, leagueName, message, fromUser: callerId });
+
     if (action === 'approve') {
-      await updateDoc(leagueRef, {
-        members: arrayUnion(userId),
-        pendingRequests: arrayRemove(userId),
-        memberCount: increment(1)
+      if (!(leagueData.pendingRequests || []).includes(userId)) {
+        return NextResponse.json({ error: 'No pending request from this user' }, { status: 400 });
+      }
+      await leagueRef.update({
+        members: FieldValue.arrayUnion(userId),
+        pendingRequests: FieldValue.arrayRemove(userId),
+        memberCount: FieldValue.increment(1)
       });
-      await updateDoc(userRef, {
-        leagues: arrayUnion(leagueId),
-        leagueRequests: arrayRemove(leagueId)
+      await userRef.update({
+        leagues: FieldValue.arrayUnion(leagueId),
+        leagueRequests: FieldValue.arrayRemove(leagueId)
       });
-      
+
       // Notify admin who sent the invite (if adminId provided)
-      if (adminId) {
-        await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/notifications`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: adminId,
-            type: 'league_request_accepted',
-            leagueId,
-            leagueName,
-            message: `${userName} accepted your invitation to join "${leagueName}"`
-          })
-        });
+      if (adminId && isLeagueAdmin(leagueData, adminId)) {
+        await notify(adminId, 'league_request_accepted', `${userName} accepted your invitation to join "${leagueName}"`);
       }
     } else if (action === 'reject') {
-      await updateDoc(leagueRef, {
-        pendingRequests: arrayRemove(userId)
+      await leagueRef.update({
+        pendingRequests: FieldValue.arrayRemove(userId)
       });
-      await updateDoc(userRef, {
-        leagueRequests: arrayRemove(leagueId)
+      await userRef.update({
+        leagueRequests: FieldValue.arrayRemove(leagueId)
       });
-      
+
       // Notify admin who sent the invite (if adminId provided)
-      if (adminId) {
-        await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/notifications`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: adminId,
-            type: 'league_request_declined',
-            leagueId,
-            leagueName,
-            message: `${userName} declined your invitation to join "${leagueName}"`
-          })
-        });
+      if (adminId && isLeagueAdmin(leagueData, adminId)) {
+        await notify(adminId, 'league_request_declined', `${userName} declined your invitation to join "${leagueName}"`);
       }
     } else if (action === 'remove') {
-      await updateDoc(leagueRef, {
-        members: arrayRemove(userId),
-        memberCount: increment(-1)
+      if (!members.includes(userId)) {
+        return NextResponse.json({ error: 'User is not a member of this league' }, { status: 400 });
+      }
+      await leagueRef.update({
+        members: FieldValue.arrayRemove(userId),
+        memberCount: FieldValue.increment(-1)
       });
-      await updateDoc(userRef, {
-        leagues: arrayRemove(leagueId)
+      await userRef.update({
+        leagues: FieldValue.arrayRemove(leagueId)
       });
-      
+
       // Notify user they were removed
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/notifications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId,
-          type: 'league_removed',
-          leagueId,
-          leagueName,
-          message: `You have been removed from "${leagueName}"`
-        })
-      });
+      await notify(userId, 'league_removed', `You have been removed from "${leagueName}"`);
     } else if (action === 'makeAdmin') {
-      await updateDoc(leagueRef, {
-        admins: arrayUnion(userId)
+      if (!members.includes(userId)) {
+        return NextResponse.json({ error: 'User is not a member of this league' }, { status: 400 });
+      }
+      await leagueRef.update({
+        admins: FieldValue.arrayUnion(userId)
       });
-      await updateDoc(userRef, {
-        adminLeagues: arrayUnion(leagueId)
+      await userRef.update({
+        adminLeagues: FieldValue.arrayUnion(leagueId)
       });
-      
+
       // Notify user they were made admin
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/notifications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId,
-          type: 'league_admin_granted',
-          leagueId,
-          leagueName,
-          message: `You have been granted admin access to "${leagueName}"`
-        })
-      });
+      await notify(userId, 'league_admin_granted', `You have been granted admin access to "${leagueName}"`);
     } else if (action === 'removeAdmin') {
-      console.log('RemoveAdmin action - League admins:', leagueData?.admins);
-      console.log('Admin count:', leagueData?.admins?.length);
-      console.log('Trying to remove userId:', userId);
-      
       // Check if this is the last admin
       if (!leagueData?.admins || leagueData.admins.length <= 1) {
-        console.log('Cannot remove - last admin');
         return NextResponse.json({ error: 'Cannot remove the last admin' }, { status: 400 });
       }
-      
-      await updateDoc(leagueRef, {
-        admins: arrayRemove(userId)
+
+      await leagueRef.update({
+        admins: FieldValue.arrayRemove(userId)
       });
-      await updateDoc(userRef, {
-        adminLeagues: arrayRemove(leagueId)
+      await userRef.update({
+        adminLeagues: FieldValue.arrayRemove(leagueId)
       });
-      
+
       // Notify user their admin rights were removed
-      await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/notifications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId,
-          type: 'league_admin_removed',
-          leagueId,
-          leagueName,
-          message: `Your admin access to "${leagueName}" has been removed`
-        })
-      });
+      await notify(userId, 'league_admin_removed', `Your admin access to "${leagueName}" has been removed`);
     }
 
     return NextResponse.json({ success: true });

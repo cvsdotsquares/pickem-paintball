@@ -1,19 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/src/lib/firebaseClient';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { adminDb, adminUnavailable, callerUid, forbidden, unauthorized } from '@/src/lib/firebaseAdmin';
+import { leagueForCaller } from '@/src/lib/leagueView';
 
+// Only the user themselves may list their leagues.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ userId: string }> }) {
   try {
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const uid = await callerUid(request);
+    if (!uid) return unauthorized();
+
     const { userId } = await params;
+    if (userId !== uid) return forbidden();
 
-    const leaguesRef = collection(db, 'leagues');
-    const q = query(leaguesRef, where('members', 'array-contains', userId));
-    const querySnapshot = await getDocs(q);
+    const querySnapshot = await db.collection('leagues').where('members', 'array-contains', userId).get();
 
-    const leagues = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
+    const leagues = querySnapshot.docs.map(doc => leagueForCaller(doc.id, doc.data(), uid));
 
     return NextResponse.json({ leagues });
   } catch (error) {

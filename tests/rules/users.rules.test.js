@@ -392,8 +392,9 @@ describe("profiles, leagues, notifications, share cards, telemetry", () => {
     await assertFails(setDoc(doc(as(ALICE), "profiles", ALICE), { username: "x" }));
     await assertFails(setDoc(doc(anon(), "profiles", BOB), { username: "x" }));
   });
-  test("leagues: signed in reads, nobody writes from a browser", async () => {
-    await assertSucceeds(getDoc(doc(as(BOB), "leagues", "L1")));
+  test("leagues: members open their own league, nobody writes from a browser", async () => {
+    await assertSucceeds(getDoc(doc(as(ALICE), "leagues", "L1")));
+    await assertFails(getDoc(doc(as(BOB), "leagues", "L1")));
     await assertFails(getDoc(doc(anon(), "leagues", "L1")));
     await assertFails(updateDoc(doc(as(ALICE), "leagues", "L1"), { name: "x" }));
     await assertFails(setDoc(doc(anon(), "leagues", "L2"), { name: "x" }));

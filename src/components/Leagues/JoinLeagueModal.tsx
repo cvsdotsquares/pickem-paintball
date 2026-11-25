@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useAuth } from '@/src/contexts/authProvider';
 import { useLeague } from '@/src/contexts/LeagueContext';
-import { joinLeagueByCode, searchPublicLeagues } from '@/src/lib/league-utils';
+import { joinLeagueByCode, joinLeagueById, searchPublicLeagues } from '@/src/lib/league-utils';
 import { League } from '@/src/lib/league-types';
 import { FaTimes, FaSearch, FaUsers, FaLock, FaGlobe } from 'react-icons/fa';
 import { useToast } from '@/src/hooks/useToast';
@@ -135,7 +135,7 @@ export default function JoinLeagueModal({ isOpen, onClose }: JoinLeagueModalProp
     setLoading(true);
     try {
       if (league.settings.access === 'private') {
-        const response = await fetch(`/api/leagues/${league.id}/request`, {
+        const response = await authedFetch(`/api/leagues/${league.id}/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ userId: user.uid })
@@ -148,7 +148,7 @@ export default function JoinLeagueModal({ isOpen, onClose }: JoinLeagueModalProp
           throw new Error('Failed to send request');
         }
       } else {
-        await joinLeagueByCode(league.inviteCode, user.uid);
+        await joinLeagueById(league.id);
         await refreshUserLeagues();
         showToast('Successfully joined league!', 'success');
         onClose();

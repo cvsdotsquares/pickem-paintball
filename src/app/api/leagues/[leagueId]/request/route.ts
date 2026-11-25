@@ -1,44 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/src/lib/firebaseClient';
-import { doc, updateDoc, arrayUnion, getDoc } from 'firebase/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminDb, adminUnavailable, callerUid, unauthorized } from '@/src/lib/firebaseAdmin';
+import { createLeagueNotification } from '@/src/lib/leagueNotifications';
 
+// The requester is always the signed-in caller (any userId in the body is ignored).
 export async function POST(request: NextRequest, { params }: { params: Promise<{ leagueId: string }> }) {
   try {
-    const { userId } = await request.json();
+    const db = adminDb();
+    if (!db) return adminUnavailable();
+    const userId = await callerUid(request);
+    if (!userId) return unauthorized();
+
     const { leagueId } = await params;
 
-    const leagueRef = doc(db, 'leagues', leagueId);
-    const userRef = doc(db, 'users', userId);
-    const leagueDoc = await getDoc(leagueRef);
-    const leagueData = leagueDoc.data();
-    const userDoc = await getDoc(userRef);
+    const leagueRef = db.collection('leagues').doc(leagueId);
+    const userRef = db.collection('users').doc(userId);
+    const leagueDoc = await leagueRef.get();
+    if (!leagueDoc.exists) {
+      return NextResponse.json({ error: 'League not found' }, { status: 404 });
+    }
+    const leagueData = leagueDoc.data()!;
+    if ((leagueData.members || []).includes(userId)) {
+      return NextResponse.json({ error: 'Already a member of this league' }, { status: 400 });
+    }
+    const userDoc = await userRef.get();
     const userName = userDoc.data()?.name || userDoc.data()?.username || 'A user';
 
-    await updateDoc(leagueRef, {
-      pendingRequests: arrayUnion(userId)
+    await leagueRef.update({
+      pendingRequests: FieldValue.arrayUnion(userId)
     });
-    await updateDoc(userRef, {
-      leagueRequests: arrayUnion(leagueId)
+    await userRef.update({
+      leagueRequests: FieldValue.arrayUnion(leagueId)
     });
 
     // Notify all admins about the join request
     if (leagueData?.admins) {
       for (const adminId of leagueData.admins) {
-        const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 
-                       (request.headers.get('host') ? `https://${request.headers.get('host')}` : 'http://localhost:3000');
-        
-        await fetch(`${baseUrl}/api/notifications`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: adminId,
-            type: 'league_join_request',
-            leagueId,
-            leagueName: leagueData.name,
-            requesterId: userId,
-            requesterName: userName,
-            message: `${userName} wants to join "${leagueData.name}"`
-          })
+        await createLeagueNotification(db, {
+          userId: adminId,
+          type: 'league_join_request',
+          leagueId,
+          leagueName: leagueData.name,
+          fromUser: userId,
+          message: `${userName} wants to join "${leagueData.name}"`
         });
       }
     }
