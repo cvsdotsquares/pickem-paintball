@@ -1,7 +1,43 @@
 # Security Hardening — locking down the database
 
-**Status: Stage 1 done and live. Stages 2 and 3 not started.**
-Paused 22 August 2026. Pick up at "Next time: start here".
+**Status (25 Nov 2026): Stages 2 and 3 built and tested on branch `security-lockdown`. Not live yet:
+release in the order under "Release plan (Nov 2026)" below.** Stage 1 live since 22 Aug 2026.
+
+---
+
+## Release plan (Nov 2026)
+
+What the branch does: every server route uses the admin connection (`src/lib/firebaseAdmin.ts`) and
+takes the caller from their sign-in token; `users/{uid}` becomes owner-only, and pages that show other
+players read `profiles/{uid}`, a public copy kept by the `mirrorPublicProfile` Cloud Function
+(`functions/publicProfiles.js`). Tests: `npm run test:api` (routes on the emulators), `npm run test:rules`,
+`cd functions && npm test`.
+
+Order matters: each step works with what's live before it, so the site never breaks in between.
+
+1. **New service-account key (James, ~20 min).** Firebase → Service accounts → Generate new private key.
+   Put `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` in Vercel for **Production, Preview and
+   Development** (Preview has none today, so preview builds can't use the admin connection), and in the
+   Live Event Apps Script's Script Properties. Keep the old key until step 7. Same sitting: roll
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `API_SECRET_KEY` (+ Firebase Functions secret),
+   `REVALIDATE_SECRET`, saved as **Secret** in Vercel.
+2. **Preview test on real data.** Push `security-lockdown`, open the Vercel preview, sign in as James:
+   picks, leaderboard, leagues, share card, Manage subscription.
+3. **Cloud Function + backfill (before the site goes live).** Deploy `mirrorPublicProfile` and the
+   Firestore indexes (`firebase deploy --only functions:mirrorPublicProfile,firestore:indexes`), then
+   `node scripts/backfill-public-profiles.mjs --apply` and `--check` (gcloud login).
+4. **Site live.** Merge the PR into `main` (Vercel deploys). Old rules are still on, so nothing that
+   reads `users` breaks.
+5. **Hub first.** `generator/finals/countdown.py` reads with the gcloud login (pushed to the mini).
+6. **Rules live.** `firebase deploy --only firestore:rules`. Check: a signed-out read of `users/<uid>`
+   is refused; the site, Email agent sync and a Live Event upload still work.
+   Undo = redeploy the previous `firestore.rules` (takes effect in about a minute).
+7. **After a day:** delete the old service-account key.
+
+Not affected: Cloud Functions (built-in credentials), every agent and the Email sync (gcloud login, which
+skips rules), the broadcast overlay (bucket JSON), Apps Script (service-account key — step 1 updates it).
+When `career-update` next catches up with `main`, keep `profiles` in `src/lib/playerCareer.ts`
+(`fetchOwnership`).
 
 ---
 
