@@ -45,6 +45,18 @@ export function getBannerPhase(nowMs: number, input: BannerPhaseInputs): BannerP
   return "picks_live";
 }
 
+/**
+ * What the countdown runs to: the picks lock, or the next picks window during an event break.
+ * Null when there is nothing ahead (event running, or over with no next event set up yet);
+ * the countdown banners hide on null and return once the next date is in Firestore.
+ */
+export function getCountdownTarget(nowMs: number, input: BannerPhaseInputs): Date | null {
+  const phase = getBannerPhase(nowMs, input);
+  if (phase === "event_live") return null;
+  const target = phase === "event_break" ? input.nextPicksOpenAt : input.lockDate;
+  return target && target.getTime() > nowMs ? target : null;
+}
+
 /** Inputs for CTA + logo-panel accent color (current event vs next event during Event Break). */
 export type BannerAccentInputs = BannerPhaseInputs & {
   brandColor?: string | null;
