@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { db } from "@/src/lib/firebaseClient";
 import { collection, getDocs } from "firebase/firestore";
-import { getBannerPhase, type BannerPhase } from "@/src/lib/bannerPhase";
+import { getBannerPhase, getCountdownTarget, type BannerPhase } from "@/src/lib/bannerPhase";
 import { eventRecordToBannerModel } from "@/src/lib/eventCountdownBannerModel";
 import type { EventCountdownBannerModel } from "@/src/components/Dashboard/EventCountdownBanner";
 
@@ -88,7 +88,16 @@ export default function LandingCountdown() {
 
   if (loading) return null;
   if (!event?.id) return null;
-  if (phase === "event_live") return null;
+  // Nothing to count down to (competition running, or event over) — no section.
+  if (
+    !getCountdownTarget(Date.now(), {
+      lockDate: event.lockDate,
+      eventEndsAt: event.eventEndsAt ?? null,
+      nextPicksOpenAt: event.nextPicksOpenAt ?? null,
+    })
+  ) {
+    return null;
+  }
 
   const isEventBreak = phase === "event_break";
   const displayName = isEventBreak && event.nextEventName?.trim()

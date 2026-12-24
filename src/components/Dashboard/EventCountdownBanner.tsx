@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/src/lib/utils";
-import { getBannerAccentColor, getBannerPhase, type BannerPhase } from "@/src/lib/bannerPhase";
+import { getBannerAccentColor, getBannerPhase, getCountdownTarget, type BannerPhase } from "@/src/lib/bannerPhase";
 
 export type EventCountdownBannerModel = {
   id: string;
@@ -109,10 +109,12 @@ export default function EventCountdownBanner({
     : null;
 
   const countdownTarget: Date | null =
-    event?.id && phase && phase !== "event_live"
-      ? phase === "event_break" && event.nextPicksOpenAt
-        ? event.nextPicksOpenAt
-        : event.lockDate
+    event?.id
+      ? getCountdownTarget(Date.now(), {
+          lockDate: event.lockDate,
+          eventEndsAt: event.eventEndsAt ?? null,
+          nextPicksOpenAt: event.nextPicksOpenAt ?? null,
+        })
       : null;
 
   useEffect(() => {
@@ -137,8 +139,8 @@ export default function EventCountdownBanner({
 
   if (!event?.id) return null;
 
-  /** While competition runs — no banner. */
-  if (phase === "event_live") {
+  /** Nothing to count down to (competition running, or event over) — no banner. */
+  if (!countdownTarget) {
     return null;
   }
 
